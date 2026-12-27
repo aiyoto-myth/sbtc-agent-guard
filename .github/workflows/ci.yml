@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  audit-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run full unit & vault invariant test suite
+        run: python3 -m unittest discover -s tests -v
+      - name: Audit clean Clarity 3 contracts (expect 0 findings)
+        run: python3 clarity_audit_cli.py contracts/
+      - name: Verify SARIF 2.1.0 export
+        run: |
+          python3 clarity_audit_cli.py contracts/ --format sarif > /tmp/sbtc-audit.sarif
+          python3 -c 'import json; d=json.load(open("/tmp/sbtc-audit.sarif")); assert d["version"]=="2.1.0"; assert d["runs"][0]["tool"]["driver"]["informationUri"]=="https://github.com/aiyoto-myth/sbtc-agent-guard"; assert d["runs"][0]["results"]==[]'
+      - name: Verify all 6 buggy Clarity fixtures are caught
+        run: |
+          set +e
+          python3 clarity_audit_cli.py tests/fixtures/
+          rc=$?
+          set -e
+          test "$rc" -eq 1

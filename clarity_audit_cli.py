@@ -1082,7 +1082,7 @@ def format_sarif(files: Sequence[Path], findings: Sequence[Finding]) -> str:
                     "driver": {
                         "name": "clarity-audit-cli",
                         "version": VERSION,
-                        "informationUri": "https://stacksendowment.co/",
+                        "informationUri": "https://github.com/aiyoto-myth/sbtc-agent-guard",
                     }
                 },
                 "results": [
