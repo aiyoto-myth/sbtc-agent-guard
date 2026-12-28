@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Unit & Integration Test Suite for Clarity 3 sBTC Agent Vault & Static Safety Analyzer.
+Unit & Integration Test Suite for the Clarity sBTC Agent Vault & Static Safety Analyzer.
 
 Verifies:
-  1. Clean Clarity 3 contracts (`sbtc-agent-vault.clar` & `sip-010-trait.clar`) -> 0 findings.
+  1. Clean Clarity contracts (`sbtc-agent-vault.clar` & `sip-010-trait.clar`) -> 0 findings.
   2. Structural & security invariants of `sbtc-agent-vault.clar` (owner custody, spend caps,
      rolling block-window budget, merchant allowlist, replay-nonce tracking, emergency pause
      with owner escape hatch, pinned mainnet sBTC default).

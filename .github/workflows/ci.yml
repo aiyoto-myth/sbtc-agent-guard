@@ -28,3 +28,30 @@ jobs:
           rc=$?
           set -e
           test "$rc" -eq 1
+
+  clarinet:
+    # Compiles and type-checks the real Clarity source with the official Clarinet
+    # binary, fails on any lint warning, then executes the contract on simnet.
+    runs-on: ubuntu-latest
+    env:
+      CLARINET_VERSION: v4.3.0
+      CLARINET_SHA256: ff4fd27dc7d3cd36583a290b0225cb97d1e7a1c5963591c23bb530bd7b3b0b91
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clarinet (pinned release, checksum-verified)
+        run: |
+          curl -fsSL -o /tmp/clarinet.tar.gz \
+            "https://github.com/stx-labs/clarinet/releases/download/${CLARINET_VERSION}/clarinet-linux-x64-glibc.tar.gz"
+          echo "${CLARINET_SHA256}  /tmp/clarinet.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf /tmp/clarinet.tar.gz -C "$HOME/.local/bin" clarinet
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.clarinet" && echo "enable_hints = false" > "$HOME/.clarinet/clarinetrc.toml"
+      - name: clarinet check (errors and lint warnings fail the build)
+        run: |
+          clarinet --version
+          clarinet check
+          clarinet check --output json > /tmp/check.json
+          python3 -c 'import json,sys; d=json.load(open("/tmp/check.json")); bad=[(f,x["lint_name"],x["level"]) for f,xs in d["diagnostics"].items() for x in xs if x["level"] in ("Warning","Error")]; print(bad or "0 warnings"); sys.exit(0 if d["success"] and not bad else 1)'
+      - name: Simnet smoke test (executes the real contract)
+        run: tests/simnet/smoke.sh clarinet

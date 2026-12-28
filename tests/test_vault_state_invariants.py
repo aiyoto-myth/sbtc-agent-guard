@@ -59,7 +59,7 @@ class VaultReferenceModel:
 
     def _assert_direct(self, tx_sender: str, contract_caller: str) -> Optional[str]:
         if tx_sender != contract_caller:
-            return "ERR-CONTRACT-CALL-DISALLOWED"
+            return "ERR_CONTRACT_CALL_DISALLOWED"
         return None
 
     def set_emergency_pause(self, tx_sender: str, contract_caller: str, paused: bool) -> Tuple[bool, object]:
@@ -67,7 +67,7 @@ class VaultReferenceModel:
         if err:
             return False, err
         if contract_caller != self.contract_owner:
-            return False, "ERR-UNAUTHORIZED"
+            return False, "ERR_UNAUTHORIZED"
         self.emergency_paused = paused
         return True, paused
 
@@ -76,9 +76,9 @@ class VaultReferenceModel:
         if err:
             return False, err
         if contract_caller != self.contract_owner:
-            return False, "ERR-UNAUTHORIZED"
+            return False, "ERR_UNAUTHORIZED"
         if self.total_vault_deposits != 0:
-            return False, "ERR-TOKEN-LOCKED"
+            return False, "ERR_TOKEN_LOCKED"
         self.sbtc_token = new_token
         return True, new_token
 
@@ -96,7 +96,7 @@ class VaultReferenceModel:
             return False, err
         owner = contract_caller
         if max_per_tx <= 0 or window_cap < max_per_tx or window_blocks <= 0 or agent == owner:
-            return False, "ERR-INVALID-PARAMS"
+            return False, "ERR_INVALID_PARAMS"
         if owner in self.vaults:
             prev = self.vaults[owner]
             prev.agent = agent
@@ -124,7 +124,7 @@ class VaultReferenceModel:
             return False, err
         owner = contract_caller
         if owner not in self.vaults:
-            return False, "ERR-VAULT-NOT-FOUND"
+            return False, "ERR_VAULT_NOT_FOUND"
         if allowed:
             self.merchant_allowlist[(owner, merchant)] = True
         else:
@@ -138,17 +138,17 @@ class VaultReferenceModel:
         if err:
             return False, err
         if self.emergency_paused:
-            return False, "ERR-PAUSED"
+            return False, "ERR_PAUSED"
         owner = contract_caller
         if owner not in self.vaults:
-            return False, "ERR-VAULT-NOT-FOUND"
+            return False, "ERR_VAULT_NOT_FOUND"
         if token != self.sbtc_token:
-            return False, "ERR-INVALID-TOKEN"
+            return False, "ERR_INVALID_TOKEN"
         if amount <= 0:
-            return False, "ERR-ZERO-AMOUNT"
+            return False, "ERR_ZERO_AMOUNT"
         v = self.vaults[owner]
         if amount > U128_MAX - v.balance or amount > U128_MAX - self.total_vault_deposits:
-            return False, "ERR-OVERFLOW"
+            return False, "ERR_OVERFLOW"
         v.balance += amount
         self.total_vault_deposits += amount
         return True, v.balance
@@ -161,14 +161,14 @@ class VaultReferenceModel:
             return False, err
         owner = contract_caller
         if owner not in self.vaults:
-            return False, "ERR-VAULT-NOT-FOUND"
+            return False, "ERR_VAULT_NOT_FOUND"
         if token != self.sbtc_token:
-            return False, "ERR-INVALID-TOKEN"
+            return False, "ERR_INVALID_TOKEN"
         if amount <= 0:
-            return False, "ERR-ZERO-AMOUNT"
+            return False, "ERR_ZERO_AMOUNT"
         v = self.vaults[owner]
         if amount > v.balance or amount > self.total_vault_deposits:
-            return False, "ERR-INSUFFICIENT-BALANCE"
+            return False, "ERR_INSUFFICIENT_BALANCE"
         v.balance -= amount
         self.total_vault_deposits -= amount
         return True, v.balance
@@ -184,25 +184,25 @@ class VaultReferenceModel:
         nonce: int,
     ) -> Tuple[bool, object]:
         if owner not in self.vaults:
-            return False, "ERR-VAULT-NOT-FOUND"
+            return False, "ERR_VAULT_NOT_FOUND"
         v = self.vaults[owner]
         if self.emergency_paused:
-            return False, "ERR-PAUSED"
+            return False, "ERR_PAUSED"
         if v.paused:
-            return False, "ERR-VAULT-PAUSED"
+            return False, "ERR_VAULT_PAUSED"
         err = self._assert_direct(tx_sender, contract_caller)
         if err:
             return False, err
         if contract_caller != v.agent:
-            return False, "ERR-UNAUTHORIZED"
+            return False, "ERR_UNAUTHORIZED"
         if token != self.sbtc_token:
-            return False, "ERR-INVALID-TOKEN"
+            return False, "ERR_INVALID_TOKEN"
         if amount <= 0:
-            return False, "ERR-ZERO-AMOUNT"
+            return False, "ERR_ZERO_AMOUNT"
         if amount > v.max_per_tx:
-            return False, "ERR-EXCEEDS-TX-CAP"
+            return False, "ERR_EXCEEDS_TX_CAP"
         if amount > v.balance or amount > self.total_vault_deposits:
-            return False, "ERR-INSUFFICIENT-BALANCE"
+            return False, "ERR_INSUFFICIENT_BALANCE"
 
         elapsed = max(0, self.stacks_block_height - v.window_start)
         expired = elapsed >= v.window_blocks
@@ -210,11 +210,11 @@ class VaultReferenceModel:
         eff_spent = 0 if expired else v.window_spent
 
         if eff_spent > v.window_cap or amount > (v.window_cap - eff_spent):
-            return False, "ERR-WINDOW-BUDGET-EXCEEDED"
+            return False, "ERR_WINDOW_BUDGET_EXCEEDED"
         if not self.merchant_allowlist.get((owner, merchant), False):
-            return False, "ERR-MERCHANT-NOT-ALLOWLISTED"
+            return False, "ERR_MERCHANT_NOT_ALLOWLISTED"
         if (owner, nonce) in self.used_nonces:
-            return False, "ERR-NONCE-REPLAY"
+            return False, "ERR_NONCE_REPLAY"
 
         self.used_nonces[(owner, nonce)] = (self.stacks_block_height, amount, merchant)
         v.balance -= amount
@@ -230,21 +230,21 @@ class TestVaultStateInvariants(unittest.TestCase):
         forms = cli.parse_clarity(VAULT_CONTRACT.read_text(encoding="utf-8"), str(VAULT_CONTRACT))
         ctx = cli.extract_context(forms, str(VAULT_CONTRACT))
         required_errors = {
-            "ERR-UNAUTHORIZED",
-            "ERR-CONTRACT-CALL-DISALLOWED",
-            "ERR-PAUSED",
-            "ERR-VAULT-PAUSED",
-            "ERR-VAULT-NOT-FOUND",
-            "ERR-INVALID-PARAMS",
-            "ERR-ZERO-AMOUNT",
-            "ERR-INVALID-TOKEN",
-            "ERR-INSUFFICIENT-BALANCE",
-            "ERR-EXCEEDS-TX-CAP",
-            "ERR-WINDOW-BUDGET-EXCEEDED",
-            "ERR-MERCHANT-NOT-ALLOWLISTED",
-            "ERR-NONCE-REPLAY",
-            "ERR-OVERFLOW",
-            "ERR-TOKEN-LOCKED",
+            "ERR_UNAUTHORIZED",
+            "ERR_CONTRACT_CALL_DISALLOWED",
+            "ERR_PAUSED",
+            "ERR_VAULT_PAUSED",
+            "ERR_VAULT_NOT_FOUND",
+            "ERR_INVALID_PARAMS",
+            "ERR_ZERO_AMOUNT",
+            "ERR_INVALID_TOKEN",
+            "ERR_INSUFFICIENT_BALANCE",
+            "ERR_EXCEEDS_TX_CAP",
+            "ERR_WINDOW_BUDGET_EXCEEDED",
+            "ERR_MERCHANT_NOT_ALLOWLISTED",
+            "ERR_NONCE_REPLAY",
+            "ERR_OVERFLOW",
+            "ERR_TOKEN_LOCKED",
         }
         self.assertTrue(required_errors.issubset(ctx.constants.keys()))
 
@@ -263,41 +263,41 @@ class TestVaultStateInvariants(unittest.TestCase):
         self.assertTrue(ok)
 
         # 2. Deposit 500k sats sBTC (fake token rejected, real sBTC accepted)
-        self.assertEqual(m.deposit_sbtc(owner, owner, fake_token, 500_000), (False, "ERR-INVALID-TOKEN"))
+        self.assertEqual(m.deposit_sbtc(owner, owner, fake_token, 500_000), (False, "ERR_INVALID_TOKEN"))
         self.assertEqual(m.deposit_sbtc(owner, owner, MAINNET_SBTC, 500_000), (True, 500_000))
 
         # 3. Token swap locked once deposits > 0
-        self.assertEqual(m.set_sbtc_token("SP_ADMIN", "SP_ADMIN", fake_token), (False, "ERR-TOKEN-LOCKED"))
+        self.assertEqual(m.set_sbtc_token("SP_ADMIN", "SP_ADMIN", fake_token), (False, "ERR_TOKEN_LOCKED"))
 
         # 4. Intermediary phishing blocked (tx-sender != contract-caller)
         self.assertEqual(
             m.agent_spend(agent, "SP_EVIL_PROXY.router", MAINNET_SBTC, owner, merchant, 50_000, 1),
-            (False, "ERR-CONTRACT-CALL-DISALLOWED"),
+            (False, "ERR_CONTRACT_CALL_DISALLOWED"),
         )
 
         # 5. Non-allowlisted merchant rejected
         self.assertEqual(
             m.agent_spend(agent, agent, MAINNET_SBTC, owner, rogue_merchant, 50_000, 1),
-            (False, "ERR-MERCHANT-NOT-ALLOWLISTED"),
+            (False, "ERR_MERCHANT_NOT_ALLOWLISTED"),
         )
 
         # 6. Per-tx cap enforced (> 100k sats rejected)
         self.assertEqual(
             m.agent_spend(agent, agent, MAINNET_SBTC, owner, merchant, 100_001, 1),
-            (False, "ERR-EXCEEDS-TX-CAP"),
+            (False, "ERR_EXCEEDS_TX_CAP"),
         )
 
         # 7. Valid spends consume rolling window budget; replay nonce rejected
         self.assertEqual(m.agent_spend(agent, agent, MAINNET_SBTC, owner, merchant, 100_000, 1), (True, True))
         self.assertEqual(
             m.agent_spend(agent, agent, MAINNET_SBTC, owner, merchant, 50_000, 1),
-            (False, "ERR-NONCE-REPLAY"),
+            (False, "ERR_NONCE_REPLAY"),
         )
         self.assertEqual(m.agent_spend(agent, agent, MAINNET_SBTC, owner, merchant, 100_000, 2), (True, True))
         # Remaining window budget is 50k; spending 60k fails
         self.assertEqual(
             m.agent_spend(agent, agent, MAINNET_SBTC, owner, merchant, 60_000, 3),
-            (False, "ERR-WINDOW-BUDGET-EXCEEDED"),
+            (False, "ERR_WINDOW_BUDGET_EXCEEDED"),
         )
 
         # 8. Advance 10 Stacks blocks -> rolling window resets automatically
@@ -311,7 +311,7 @@ class TestVaultStateInvariants(unittest.TestCase):
         self.assertEqual(m.set_emergency_pause("SP_ADMIN", "SP_ADMIN", True), (True, True))
         self.assertEqual(
             m.agent_spend(agent, agent, MAINNET_SBTC, owner, merchant, 10_000, 4),
-            (False, "ERR-PAUSED"),
+            (False, "ERR_PAUSED"),
         )
         self.assertEqual(m.withdraw_sbtc(owner, owner, MAINNET_SBTC, 200_000), (True, 0))
         self.assertEqual(m.total_vault_deposits, 0)

@@ -441,6 +441,10 @@ def _equiv_keys(node: Node, aliases: Dict[str, str]) -> Set[str]:
     return keys
 
 
+# Clarity 1-3 `as-contract` and Clarity 4+ `as-contract?` (with asset allowances)
+AS_CONTRACT_FORMS = ("as-contract", "as-contract?")
+
+
 def check_clr_001_tx_sender_auth(ctx: ContractContext) -> List[Finding]:
     """CLR-001: tx-sender used for authorization without contract-caller / direct-caller check."""
     findings: List[Finding] = []
@@ -454,7 +458,7 @@ def check_clr_001_tx_sender_auth(ctx: ContractContext) -> List[Finding]:
         # Walk body, skipping inside (as-contract ...) where tx-sender means the contract itself
         def visit(node: Node, in_as_contract: bool = False) -> None:
             h = head_symbol(node)
-            if h == "as-contract":
+            if h in AS_CONTRACT_FORMS:
                 return
             if h == "is-eq" and isinstance(node, SList) and len(node.items) == 3:
                 a, b = node.items[1], node.items[2]
@@ -571,7 +575,7 @@ def check_clr_002_and_003_unchecked_transfers(ctx: ContractContext) -> List[Find
                     analyze(arg, is_tail=False, is_checked=True, checked_vars=checked_vars)
                 return
 
-            if h == "as-contract":
+            if h in AS_CONTRACT_FORMS:
                 for idx, arg in enumerate(node.items[1:]):
                     last = idx == len(node.items) - 2
                     analyze(arg, is_tail=(is_tail and last), is_checked=(is_checked and last), checked_vars=checked_vars)
@@ -839,7 +843,7 @@ def check_clr_005_post_condition_as_contract(ctx: ContractContext) -> List[Findi
 
         for expr in fn.body:
             for node in walk_nodes(expr):
-                if head_symbol(node) != "as-contract":
+                if head_symbol(node) not in AS_CONTRACT_FORMS:
                     continue
                 for inner in walk_nodes(node):
                     tkind = is_transfer_call(inner)
@@ -925,7 +929,7 @@ def check_clr_006_missing_access_control(ctx: ContractContext) -> List[Finding]:
             for n in walk_nodes(expr):
                 if head_symbol(n) in mutators:
                     mutator_nodes.append(n)
-                elif head_symbol(n) == "as-contract":
+                elif head_symbol(n) in AS_CONTRACT_FORMS:
                     for inner in walk_nodes(n):
                         if is_transfer_call(inner) is not None:
                             mutator_nodes.append(inner)

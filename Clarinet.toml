@@ -1,26 +1,32 @@
 [project]
 name = "sbtc-agent-guard"
-description = "Owner-custodied Clarity 3 sBTC Agent Payment Escrow & Static Safety Analyzer"
+description = "Owner-custodied Clarity 7 sBTC Agent Payment Escrow & Static Safety Analyzer"
 authors = ["Stacks sBTC Agent Guard Contributors"]
 telemetry = false
 cache_dir = "./.cache"
 
 [contracts.sip-010-trait]
 path = "contracts/traits/sip-010-trait.clar"
-clarity_version = 3
-epoch = 3.0
+clarity_version = 7
+epoch = "latest"
 
 [contracts.sbtc-agent-vault]
 path = "contracts/sbtc-agent-vault.clar"
-clarity_version = 3
-epoch = 3.0
+clarity_version = 7
+epoch = "latest"
 depends_on = ["sip-010-trait"]
 
-[repl.analysis]
-passes = ["check_checker"]
+# Test-only mock sBTC for simnet/devnet smoke tests (not for mainnet).
+[contracts.mock-sbtc]
+path = "tests/simnet/mock-sbtc.clar"
+clarity_version = 7
+epoch = "latest"
+depends_on = ["sip-010-trait"]
 
-[repl.analysis.check_checker]
-strict = true
-trusted_sender = false
-trusted_caller = false
-callee_filter = false
+# Clarinet 4.x linter (replaces the removed [repl.analysis] check_checker block).
+# CI runs `clarinet check` and fails on any error or warning.
+[linter]
+include = ["contracts/**/*.clar"]
+
+[linter.groups]
+style = "warning"

@@ -1,5 +1,5 @@
 ;; ============================================================================
-;; sbtc-agent-vault.clar (Clarity 3 / Stacks Epoch 3.0 Nakamoto)
+;; sbtc-agent-vault.clar (Clarity 7 / latest Stacks epoch; checked with Clarinet 4.3)
 ;; ============================================================================
 ;; Owner-custodied sBTC Payment Escrow Vault for Autonomous AI Agents.
 ;;
@@ -24,6 +24,9 @@
 ;; 7. Checks-Effects-Interactions & checked try! transfers: State updates
 ;;    precede external SIP-010 calls, and all transfer responses are propagated
 ;;    via try!.
+;; 8. Clarity 4+ asset allowances: every outbound transfer runs inside
+;;    `as-contract?` with a `with-ft` allowance capped at exactly `amount` of the
+;;    pinned token, so a token contract cannot move more than the checked amount.
 ;; ============================================================================
 
 (use-trait sip-010-trait .sip-010-trait.sip-010-trait)
@@ -31,25 +34,25 @@
 ;; ----------------------------------------------------------------------------
 ;; Constants
 ;; ----------------------------------------------------------------------------
-(define-constant CONTRACT-OWNER tx-sender)
-(define-constant MAX-UINT u340282366920938463463374607431768211455)
+(define-constant CONTRACT_OWNER tx-sender)
+(define-constant MAX_UINT u340282366920938463463374607431768211455)
 
 ;; Error codes
-(define-constant ERR-UNAUTHORIZED (err u100))
-(define-constant ERR-CONTRACT-CALL-DISALLOWED (err u101))
-(define-constant ERR-PAUSED (err u102))
-(define-constant ERR-VAULT-PAUSED (err u103))
-(define-constant ERR-VAULT-NOT-FOUND (err u104))
-(define-constant ERR-INVALID-PARAMS (err u105))
-(define-constant ERR-ZERO-AMOUNT (err u106))
-(define-constant ERR-INVALID-TOKEN (err u107))
-(define-constant ERR-INSUFFICIENT-BALANCE (err u108))
-(define-constant ERR-EXCEEDS-TX-CAP (err u109))
-(define-constant ERR-WINDOW-BUDGET-EXCEEDED (err u110))
-(define-constant ERR-MERCHANT-NOT-ALLOWLISTED (err u111))
-(define-constant ERR-NONCE-REPLAY (err u112))
-(define-constant ERR-OVERFLOW (err u113))
-(define-constant ERR-TOKEN-LOCKED (err u114))
+(define-constant ERR_UNAUTHORIZED (err u100))
+(define-constant ERR_CONTRACT_CALL_DISALLOWED (err u101))
+(define-constant ERR_PAUSED (err u102))
+(define-constant ERR_VAULT_PAUSED (err u103))
+(define-constant ERR_VAULT_NOT_FOUND (err u104))
+(define-constant ERR_INVALID_PARAMS (err u105))
+(define-constant ERR_ZERO_AMOUNT (err u106))
+(define-constant ERR_INVALID_TOKEN (err u107))
+(define-constant ERR_INSUFFICIENT_BALANCE (err u108))
+(define-constant ERR_EXCEEDS_TX_CAP (err u109))
+(define-constant ERR_WINDOW_BUDGET_EXCEEDED (err u110))
+(define-constant ERR_MERCHANT_NOT_ALLOWLISTED (err u111))
+(define-constant ERR_NONCE_REPLAY (err u112))
+(define-constant ERR_OVERFLOW (err u113))
+(define-constant ERR_TOKEN_LOCKED (err u114))
 
 ;; ----------------------------------------------------------------------------
 ;; Global Data Variables
@@ -70,7 +73,7 @@
 
 ;; Per-owner vault configuration and rolling-window budget state
 (define-map vaults
-  { owner: principal }
+  principal
   {
     agent: principal,
     balance: uint,
@@ -107,8 +110,8 @@
 ;; Owners retain unconditional withdrawal rights even while paused.
 (define-public (set-emergency-pause (paused bool))
   (begin
-    (asserts! (is-eq tx-sender contract-caller) ERR-CONTRACT-CALL-DISALLOWED)
-    (asserts! (is-eq contract-caller CONTRACT-OWNER) ERR-UNAUTHORIZED)
+    (asserts! (is-eq tx-sender contract-caller) ERR_CONTRACT_CALL_DISALLOWED)
+    (asserts! (is-eq contract-caller CONTRACT_OWNER) ERR_UNAUTHORIZED)
     (var-set emergency-paused paused)
     (print {
       event: "emergency-pause-updated",
@@ -124,9 +127,9 @@
 ;; Locked once any funds are deposited to prevent post-deposit token swapping.
 (define-public (set-sbtc-token (new-token principal))
   (begin
-    (asserts! (is-eq tx-sender contract-caller) ERR-CONTRACT-CALL-DISALLOWED)
-    (asserts! (is-eq contract-caller CONTRACT-OWNER) ERR-UNAUTHORIZED)
-    (asserts! (is-eq (var-get total-vault-deposits) u0) ERR-TOKEN-LOCKED)
+    (asserts! (is-eq tx-sender contract-caller) ERR_CONTRACT_CALL_DISALLOWED)
+    (asserts! (is-eq contract-caller CONTRACT_OWNER) ERR_UNAUTHORIZED)
+    (asserts! (is-eq (var-get total-vault-deposits) u0) ERR_TOKEN_LOCKED)
     (var-set sbtc-token-contract new-token)
     (print {
       event: "sbtc-token-updated",
@@ -150,17 +153,17 @@
     (window-blocks uint))
   (let (
     (owner contract-caller)
-    (existing (map-get? vaults { owner: owner }))
+    (existing (map-get? vaults owner))
   )
-    (asserts! (is-eq tx-sender contract-caller) ERR-CONTRACT-CALL-DISALLOWED)
-    (asserts! (> max-per-tx u0) ERR-INVALID-PARAMS)
-    (asserts! (>= window-cap max-per-tx) ERR-INVALID-PARAMS)
-    (asserts! (> window-blocks u0) ERR-INVALID-PARAMS)
-    (asserts! (not (is-eq agent owner)) ERR-INVALID-PARAMS)
+    (asserts! (is-eq tx-sender contract-caller) ERR_CONTRACT_CALL_DISALLOWED)
+    (asserts! (> max-per-tx u0) ERR_INVALID_PARAMS)
+    (asserts! (>= window-cap max-per-tx) ERR_INVALID_PARAMS)
+    (asserts! (> window-blocks u0) ERR_INVALID_PARAMS)
+    (asserts! (not (is-eq agent owner)) ERR_INVALID_PARAMS)
     (match existing
       prev
         (map-set vaults
-          { owner: owner }
+          owner
           {
             agent: agent,
             balance: (get balance prev),
@@ -173,7 +176,7 @@
           }
         )
       (map-set vaults
-        { owner: owner }
+        owner
         {
           agent: agent,
           balance: u0,
@@ -203,11 +206,11 @@
 (define-public (set-vault-paused (paused bool))
   (let (
     (owner contract-caller)
-    (vault (unwrap! (map-get? vaults { owner: owner }) ERR-VAULT-NOT-FOUND))
+    (vault (unwrap! (map-get? vaults owner) ERR_VAULT_NOT_FOUND))
   )
-    (asserts! (is-eq tx-sender contract-caller) ERR-CONTRACT-CALL-DISALLOWED)
+    (asserts! (is-eq tx-sender contract-caller) ERR_CONTRACT_CALL_DISALLOWED)
     (map-set vaults
-      { owner: owner }
+      owner
       (merge vault { paused: paused })
     )
     (print {
@@ -225,8 +228,8 @@
   (let (
     (owner contract-caller)
   )
-    (asserts! (is-eq tx-sender contract-caller) ERR-CONTRACT-CALL-DISALLOWED)
-    (asserts! (is-some (map-get? vaults { owner: owner })) ERR-VAULT-NOT-FOUND)
+    (asserts! (is-eq tx-sender contract-caller) ERR_CONTRACT_CALL_DISALLOWED)
+    (asserts! (is-some (map-get? vaults owner)) ERR_VAULT_NOT_FOUND)
     (if allowed
       (map-set merchant-allowlist { owner: owner, merchant: merchant } true)
       (map-delete merchant-allowlist { owner: owner, merchant: merchant })
@@ -246,20 +249,20 @@
 (define-public (deposit-sbtc (token <sip-010-trait>) (amount uint))
   (let (
     (owner contract-caller)
-    (vault (unwrap! (map-get? vaults { owner: owner }) ERR-VAULT-NOT-FOUND))
+    (vault (unwrap! (map-get? vaults owner) ERR_VAULT_NOT_FOUND))
     (current-balance (get balance vault))
     (current-total (var-get total-vault-deposits))
-    (vault-principal (as-contract tx-sender))
+    (vault-principal current-contract)
   )
-    (asserts! (is-eq tx-sender contract-caller) ERR-CONTRACT-CALL-DISALLOWED)
-    (asserts! (not (var-get emergency-paused)) ERR-PAUSED)
-    (asserts! (is-eq (contract-of token) (var-get sbtc-token-contract)) ERR-INVALID-TOKEN)
-    (asserts! (> amount u0) ERR-ZERO-AMOUNT)
-    (asserts! (<= amount (- MAX-UINT current-balance)) ERR-OVERFLOW)
-    (asserts! (<= amount (- MAX-UINT current-total)) ERR-OVERFLOW)
+    (asserts! (is-eq tx-sender contract-caller) ERR_CONTRACT_CALL_DISALLOWED)
+    (asserts! (not (var-get emergency-paused)) ERR_PAUSED)
+    (asserts! (is-eq (contract-of token) (var-get sbtc-token-contract)) ERR_INVALID_TOKEN)
+    (asserts! (> amount u0) ERR_ZERO_AMOUNT)
+    (asserts! (<= amount (- MAX_UINT current-balance)) ERR_OVERFLOW)
+    (asserts! (<= amount (- MAX_UINT current-total)) ERR_OVERFLOW)
     ;; Update state before external token transfer (Checks-Effects-Interactions)
     (map-set vaults
-      { owner: owner }
+      owner
       (merge vault { balance: (+ current-balance amount) })
     )
     (var-set total-vault-deposits (+ current-total amount))
@@ -280,23 +283,24 @@
 (define-public (withdraw-sbtc (token <sip-010-trait>) (amount uint))
   (let (
     (owner contract-caller)
-    (vault (unwrap! (map-get? vaults { owner: owner }) ERR-VAULT-NOT-FOUND))
+    (vault (unwrap! (map-get? vaults owner) ERR_VAULT_NOT_FOUND))
     (current-balance (get balance vault))
     (current-total (var-get total-vault-deposits))
   )
-    (asserts! (is-eq tx-sender contract-caller) ERR-CONTRACT-CALL-DISALLOWED)
-    (asserts! (is-eq (contract-of token) (var-get sbtc-token-contract)) ERR-INVALID-TOKEN)
-    (asserts! (> amount u0) ERR-ZERO-AMOUNT)
-    (asserts! (<= amount current-balance) ERR-INSUFFICIENT-BALANCE)
-    (asserts! (<= amount current-total) ERR-INSUFFICIENT-BALANCE)
+    (asserts! (is-eq tx-sender contract-caller) ERR_CONTRACT_CALL_DISALLOWED)
+    (asserts! (is-eq (contract-of token) (var-get sbtc-token-contract)) ERR_INVALID_TOKEN)
+    (asserts! (> amount u0) ERR_ZERO_AMOUNT)
+    (asserts! (<= amount current-balance) ERR_INSUFFICIENT_BALANCE)
+    (asserts! (<= amount current-total) ERR_INSUFFICIENT_BALANCE)
     ;; Update balances prior to outbound transfer
     (map-set vaults
-      { owner: owner }
+      owner
       (merge vault { balance: (- current-balance amount) })
     )
     (var-set total-vault-deposits (- current-total amount))
     ;; Transfer exact bounded amount from vault contract back to owner
-    (try! (as-contract (contract-call? token transfer amount tx-sender owner none)))
+    (try! (as-contract? ((with-ft (contract-of token) "*" amount))
+      (try! (contract-call? token transfer amount tx-sender owner none))))
     (print {
       event: "sbtc-withdrawn",
       owner: owner,
@@ -322,7 +326,7 @@
     (nonce uint)
     (memo (optional (buff 34))))
   (let (
-    (vault (unwrap! (map-get? vaults { owner: owner }) ERR-VAULT-NOT-FOUND))
+    (vault (unwrap! (map-get? vaults owner) ERR_VAULT_NOT_FOUND))
     (current-balance (get balance vault))
     (current-total (var-get total-vault-deposits))
     (window-start (get window-start vault))
@@ -336,34 +340,34 @@
     (effective-spent (if window-expired u0 (get window-spent vault)))
   )
     ;; 1. Global & per-vault pause checks
-    (asserts! (not (var-get emergency-paused)) ERR-PAUSED)
-    (asserts! (not (get paused vault)) ERR-VAULT-PAUSED)
+    (asserts! (not (var-get emergency-paused)) ERR_PAUSED)
+    (asserts! (not (get paused vault)) ERR_VAULT_PAUSED)
 
     ;; 2. Direct caller & authorized agent check (blocks tx-sender phishing)
-    (asserts! (is-eq tx-sender contract-caller) ERR-CONTRACT-CALL-DISALLOWED)
-    (asserts! (is-eq contract-caller (get agent vault)) ERR-UNAUTHORIZED)
+    (asserts! (is-eq tx-sender contract-caller) ERR_CONTRACT_CALL_DISALLOWED)
+    (asserts! (is-eq contract-caller (get agent vault)) ERR_UNAUTHORIZED)
 
     ;; 3. Pinned sBTC token contract check (blocks fake SIP-010 trait spoofing)
-    (asserts! (is-eq (contract-of token) (var-get sbtc-token-contract)) ERR-INVALID-TOKEN)
+    (asserts! (is-eq (contract-of token) (var-get sbtc-token-contract)) ERR_INVALID_TOKEN)
 
     ;; 4. Spend bounds & balance underflow guards
-    (asserts! (> amount u0) ERR-ZERO-AMOUNT)
-    (asserts! (<= amount (get max-per-tx vault)) ERR-EXCEEDS-TX-CAP)
-    (asserts! (<= amount current-balance) ERR-INSUFFICIENT-BALANCE)
-    (asserts! (<= amount current-total) ERR-INSUFFICIENT-BALANCE)
+    (asserts! (> amount u0) ERR_ZERO_AMOUNT)
+    (asserts! (<= amount (get max-per-tx vault)) ERR_EXCEEDS_TX_CAP)
+    (asserts! (<= amount current-balance) ERR_INSUFFICIENT_BALANCE)
+    (asserts! (<= amount current-total) ERR_INSUFFICIENT_BALANCE)
 
     ;; 5. Rolling block-window budget guard (overflow-safe)
-    (asserts! (>= window-cap effective-spent) ERR-WINDOW-BUDGET-EXCEEDED)
-    (asserts! (<= amount (- window-cap effective-spent)) ERR-WINDOW-BUDGET-EXCEEDED)
+    (asserts! (>= window-cap effective-spent) ERR_WINDOW_BUDGET_EXCEEDED)
+    (asserts! (<= amount (- window-cap effective-spent)) ERR_WINDOW_BUDGET_EXCEEDED)
 
     ;; 6. Merchant allowlist check
     (asserts!
       (default-to false (map-get? merchant-allowlist { owner: owner, merchant: merchant }))
-      ERR-MERCHANT-NOT-ALLOWLISTED
+      ERR_MERCHANT_NOT_ALLOWLISTED
     )
 
     ;; 7. Replay-nonce protection
-    (asserts! (is-none (map-get? used-nonces { owner: owner, nonce: nonce })) ERR-NONCE-REPLAY)
+    (asserts! (is-none (map-get? used-nonces { owner: owner, nonce: nonce })) ERR_NONCE_REPLAY)
 
     ;; 8. Effects before interaction
     (map-set used-nonces
@@ -375,7 +379,7 @@
       }
     )
     (map-set vaults
-      { owner: owner }
+      owner
       (merge vault {
         balance: (- current-balance amount),
         window-start: effective-start,
@@ -385,7 +389,8 @@
     (var-set total-vault-deposits (- current-total amount))
 
     ;; 9. Outbound sBTC settlement to allowlisted merchant (try!-checked)
-    (try! (as-contract (contract-call? token transfer amount tx-sender merchant memo)))
+    (try! (as-contract? ((with-ft (contract-of token) "*" amount))
+      (try! (contract-call? token transfer amount tx-sender merchant memo))))
 
     (print {
       event: "agent-spend",
@@ -406,7 +411,7 @@
 ;; ----------------------------------------------------------------------------
 
 (define-read-only (get-vault (owner principal))
-  (map-get? vaults { owner: owner })
+  (map-get? vaults owner)
 )
 
 (define-read-only (is-merchant-allowed (owner principal) (merchant principal))
@@ -422,7 +427,7 @@
 )
 
 (define-read-only (get-remaining-window-budget (owner principal))
-  (match (map-get? vaults { owner: owner })
+  (match (map-get? vaults owner)
     vault
       (let (
         (window-start (get window-start vault))
@@ -438,7 +443,7 @@
           (ok u0)
         )
       )
-    ERR-VAULT-NOT-FOUND
+    ERR_VAULT_NOT_FOUND
   )
 )
 
